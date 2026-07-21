@@ -1,0 +1,8 @@
+API Key
+sk-ws-H.EMERIEP.4JU7.MEUCIQDW384CGY2xvKlt8YIe0wwHHbMEl4Qd6O7Wdv16u-723QIgJpChpaQUXCrqTdfstlZd49cJfLWIWCE9lBXhDF8dwOc
+API Host
+ws-1uxddx8nprtibkh6.cn-beijing.maas.aliyuncs.com
+OpenAI 兼容地址
+https://ws-1uxddx8nprtibkh6.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
+DashScope
+https://ws-1uxddx8nprtibkh6.cn-beijing.maas.aliyuncs.com/api/v1
