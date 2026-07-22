@@ -1,16 +1,13 @@
 <template>
   <div id="app">
-    <!-- 顶部标题栏：当页面不是聊天室时显示 -->
     <div v-if="!isChatRoom" class="header">
       <span class="header-title">{{ currentTitle }}</span>
     </div>
 
-    <!-- 页面容器 -->
     <div class="page-container" ref="pageContainer">
       <router-view />
     </div>
 
-    <!-- 底部导航：当页面不是聊天室时显示 -->
     <div v-if="!isChatRoom" class="tab-bar">
       <div 
         class="tab-item" 
@@ -52,7 +49,6 @@ export default {
       const map = { contacts: '联系人', discover: '发现', me: '我的' };
       return map[this.currentTab] || '联系人';
     },
-    // 【新增】判断当前页面是否是聊天室
     isChatRoom() {
       return this.$route.path.startsWith('/chatroom');
     }
@@ -78,20 +74,49 @@ export default {
 </script>
 
 <style scoped>
-/* 保持原有样式不变 */
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body { height: 100%; overflow: hidden; }
+
+/* 默认桌面端样式（手机框） */
 #app {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100dvh; /* 使用动态视口高度 */
   max-width: 430px;
   margin: 0 auto;
   background: #ffffff;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow: hidden;
   box-shadow: 0 0 20px rgba(0,0,0,0.08);
+  /* 安全区域适配 */
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
+
+/* 手机端适配 */
+@media (max-width: 430px) {
+  #app {
+    max-width: 100%;
+    height: 100dvh;
+    box-shadow: none;
+    border-radius: 0;
+    padding-top: 0;
+  }
+}
+
+/* 平板和桌面端适配 */
+@media (min-width: 431px) {
+  #app {
+    max-width: 430px;
+    height: 100dvh;
+    margin: 0 auto;
+    border-radius: 40px 40px 0 0;
+    box-shadow: 0 0 20px rgba(0,0,0,0.08);
+  }
+}
+
 .header {
   height: 50px;
   background: #ededed;

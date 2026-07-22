@@ -1,14 +1,15 @@
 <template>
   <div class="moments-container">
     <!-- 顶部导航 + 封面 -->
-    <MomentHeader @publish="openPublish" />
+    <MomentHeader @publish="openEditor" />
 
     <!-- 动态列表 -->
     <div class="moments-list" ref="listRef">
       <MomentItem
-        v-for="post in posts"
+        v-for="(post, index) in posts"
         :key="post.id"
         :post="post"
+        :index="index"
         @toggle-like="toggleLike"
         @add-comment="addComment"
         @show-more="showMoreActions"
@@ -20,7 +21,7 @@
       </div>
     </div>
 
-    <!-- 发布弹窗 -->
+    <!-- 发布编辑器 -->
     <PostEditor
       v-if="showEditor"
       @close="showEditor = false"
@@ -74,12 +75,25 @@ export default {
     savePosts() {
       localStorage.setItem('posts', JSON.stringify(this.posts));
     },
-    handlePost(content) {
-      if (!content.trim()) return;
+    openEditor() {
+      this.showEditor = true;
+    },
+    handlePost(data) {
+      if (!data.content.trim() && (!data.images || data.images.length === 0)) {
+        alert('请至少输入文字或选择图片');
+        return;
+      }
       const newPost = {
-        id: Date.now(), avatar: '😊', name: '我',
-        content: content.trim(), images: [], location: '',
-        time: '刚刚', likes: 0, liked: false, comments: []
+        id: Date.now(),
+        avatar: '😊',
+        name: '我',
+        content: data.content.trim() || '',
+        images: data.images || [],
+        location: '',
+        time: '刚刚',
+        likes: 0,
+        liked: false,
+        comments: []
       };
       this.posts.unshift(newPost);
       this.savePosts();

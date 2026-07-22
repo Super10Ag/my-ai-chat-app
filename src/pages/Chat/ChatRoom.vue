@@ -8,7 +8,12 @@
         <span class="menu-dots" @click="showInfoPage = true">⋯</span>
       </div>
 
-      <div class="message-list" ref="messageList">
+      <!-- 消息列表（支持背景图） -->
+      <div 
+        class="message-list" 
+        ref="messageList"
+        :style="chatBgImage ? { backgroundImage: 'url(' + chatBgImage + ')' } : {}"
+      >
         <div
           v-for="(msg, idx) in filteredMessages"
           :key="idx"
@@ -89,6 +94,7 @@
         <div class="float-menu-item" @click="handleFavorite">⭐ 收藏</div>
         <div class="float-menu-item" @click="handleDelete">🗑️ 删除</div>
         <div class="float-menu-item" @click="handleEdit">✏️ 编辑</div>
+        <div class="float-menu-item" @click="handleRecall">↩️ 撤回</div>
       </div>
     </div>
 
@@ -133,6 +139,12 @@
           </div>
         </div>
 
+        <!-- 聊天背景 -->
+        <div class="info-item" @click="openBgSelector">
+          <span class="info-label">聊天背景</span>
+          <span class="arrow">›</span>
+        </div>
+
         <div class="info-item" @click="clearChat">
           <span class="info-label">清空聊天记录</span>
           <span class="arrow">›</span>
@@ -175,6 +187,7 @@
     </div>
   </div>
 </template>
+
 <script>
 import EmojiPicker from './components/EmojiPicker.vue'
 import CallModal from './components/CallModal.vue'
@@ -217,6 +230,9 @@ export default {
       autoReply: true,
       pendingReplyIndex: null,
       isAiReplying: false,
+
+      // 聊天背景
+      chatBgImage: '',
     };
   },
   computed: {
@@ -234,6 +250,12 @@ export default {
     const savedAuto = localStorage.getItem('autoReply_' + this.roleId);
     if (savedAuto !== null) {
       this.autoReply = savedAuto === 'true';
+    }
+    // 加载聊天背景
+    const bgKey = 'chat_bg_' + this.roleId;
+    const savedBg = localStorage.getItem(bgKey);
+    if (savedBg) {
+      this.chatBgImage = savedBg;
     }
   },
   methods: {
@@ -317,6 +339,26 @@ export default {
         this.saveMessages();
         alert('聊天记录已清空');
       }
+    },
+
+    // ---- 聊天背景 ----
+    openBgSelector() {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const bgKey = 'chat_bg_' + this.roleId;
+          localStorage.setItem(bgKey, ev.target.result);
+          this.chatBgImage = ev.target.result;
+          alert('✅ 聊天背景已更新');
+        };
+        reader.readAsDataURL(file);
+      };
+      input.click();
     },
 
     // ---- 编辑联系人 ----
@@ -537,6 +579,20 @@ export default {
       });
     },
 
+    // ===== 撤回功能 =====
+    handleRecall() {
+      if (!this.selectedMsg) return;
+      if (this.selectedMsg.role !== 'user') {
+        alert('只能撤回自己发送的消息');
+        this.closeMenu();
+        return;
+      }
+      this.selectedMsg.content = '你撤回了一条消息';
+      this.selectedMsg.recalled = true;
+      this.saveMessages();
+      this.closeMenu();
+    },
+
     // ---- 长按菜单 ----
     onTouchStart(msg, idx, e) {
       if (e.target.closest('.input-area')) return;
@@ -625,6 +681,7 @@ export default {
   },
 };
 </script>
+
 <style scoped>
 /* ===== 整体 ===== */
 .chat-room {
@@ -675,7 +732,7 @@ export default {
   color: #1a1a1a;
 }
 
-/* ===== 消息列表 ===== */
+/* ===== 消息列表（支持背景图） ===== */
 .message-list {
   flex: 1;
   min-height: 0;
@@ -684,6 +741,10 @@ export default {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-color: #f8f8f8; /* 默认背景色 */
 }
 .message-item {
   display: flex;
