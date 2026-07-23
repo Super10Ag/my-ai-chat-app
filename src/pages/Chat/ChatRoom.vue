@@ -1,32 +1,38 @@
 <template>
   <div class="chat-room">
-    <!-- ==================== 聊天主界面 ==================== -->
     <div v-if="!showInfoPage && !showEditPage" class="chat-main">
       <div class="chat-header">
         <span class="back-btn" @click="goBack">‹</span>
         <span class="chat-title">{{ roleName }}</span>
-        <span class="menu-dots" @click="showInfoPage = true">⋯</span>
+        <span class="header-actions">
+          <span class="search-btn" @click="toggleSearch">🔍</span>
+          <span class="menu-dots" @click="showInfoPage = true">⋯</span>
+        </span>
       </div>
 
-      <!-- 消息列表（支持背景图） -->
-      <div 
-        class="message-list" 
-        ref="messageList"
-        :style="chatBgImage ? { backgroundImage: 'url(' + chatBgImage + ')' } : {}"
-      >
-        <div
-          v-for="(msg, idx) in filteredMessages"
-          :key="idx"
-          class="message-item"
-          :class="msg.role"
-          @touchstart="onTouchStart(msg, idx, $event)"
-          @touchend="onTouchEnd"
-          @click="onMsgClick"
-        >
-          <div class="bubble">{{ msg.content }}</div>
+      <div v-if="showSearch" class="search-bar">
+        <input v-model="searchKeyword" class="search-input" placeholder="搜索聊天记录..." @input="onSearchInput" ref="searchInput" />
+        <button class="search-cancel" @click="toggleSearch">取消</button>
+      </div>
+
+      <div class="message-list" ref="messageList" :style="chatBgImage ? { backgroundImage: 'url(' + chatBgImage + ')' } : {}">
+        <template v-for="(group, gIdx) in groupedMessages" :key="gIdx">
+          <div class="date-divider">{{ group.dateLabel }}</div>
+          <div v-for="(msg, idx) in group.messages" :key="idx" class="message-item" :class="msg.role" @touchstart="onTouchStart(msg, idx, $event)" @touchend="onTouchEnd" @click="onMsgClick">
+            <div class="bubble-wrapper">
+              <div class="bubble">{{ msg.content }}</div>
+              <span v-if="msg.role === 'ai' && msg.status === 'read'" class="read-status">已读</span>
+            </div>
+          </div>
+        </template>
+        <div v-if="isTyping" class="message-item ai">
+          <div class="bubble typing-bubble">
+            <span class="typing-dot"></span>
+            <span class="typing-dot"></span>
+            <span class="typing-dot"></span>
+          </div>
         </div>
-        <div v-if="isLoading" class="message-item ai"><div class="bubble">...</div></div>
-        <div v-if="searchKeyword && filteredMessages.length === 0" class="search-empty">没有找到匹配的消息</div>
+        <div v-if="searchKeyword && filteredMessages.length === 0 && !isLoading" class="search-empty">没有找到匹配的消息</div>
       </div>
 
       <div v-if="quoteMsg" class="quote-bar">
@@ -73,7 +79,6 @@
         </button>
       </div>
 
-      <!-- 更多菜单 -->
       <div v-if="showMoreMenu" class="menu-overlay" @click="closeMoreMenu">
         <div class="menu-panel" @click.stop>
           <div class="menu-item" @click="startVoiceCall">📞 语音通话</div>
@@ -81,12 +86,7 @@
         </div>
       </div>
 
-      <CallModal
-        v-if="showCallModal"
-        :friend="currentContact || { name: roleName, avatar: '😊' }"
-        callType="voice"
-        @end="endCall"
-      />
+      <CallModal v-if="showCallModal" :friend="currentContact || { name: roleName, avatar: '😊' }" callType="voice" @end="endCall" />
 
       <div v-if="showMenu" class="menu-backdrop" @click="closeMenu"></div>
       <div v-if="showMenu" class="float-menu" :style="menuStyle" @click.stop>
@@ -95,10 +95,10 @@
         <div class="float-menu-item" @click="handleDelete">🗑️ 删除</div>
         <div class="float-menu-item" @click="handleEdit">✏️ 编辑</div>
         <div class="float-menu-item" @click="handleRecall">↩️ 撤回</div>
+        <div class="float-menu-item" @click="openCardSelector">🎭 切换人设</div>
       </div>
     </div>
 
-    <!-- ==================== 聊天信息页面 ==================== -->
     <div v-else-if="showInfoPage && !showEditPage" class="info-page">
       <div class="info-header">
         <span class="back-btn" @click="showInfoPage = false">‹</span>
@@ -110,6 +110,7 @@
           <span v-else>{{ currentContact?.avatar || '😊' }}</span>
         </div>
         <div class="info-name">{{ currentContact?.name || roleName }}</div>
+        <div class="info-card" v-if="currentCardName">人设卡：{{ currentCardName }}</div>
       </div>
 
       <div class="info-list">
@@ -139,7 +140,19 @@
           </div>
         </div>
 
-        <!-- 聊天背景 -->
+        <div class="info-item toggle-item" @click="toggleBlock">
+          <span class="info-label">拉黑好友</span>
+          <div class="toggle-switch" :class="{ active: isBlocked }">
+            <span class="toggle-knob"></span>
+          </div>
+        </div>
+
+        <div class="info-item" @click="openCardSelector">
+          <span class="info-label">切换人设卡</span>
+          <span class="info-badge">{{ currentCardName || '无' }}</span>
+          <span class="arrow">›</span>
+        </div>
+
         <div class="info-item" @click="openBgSelector">
           <span class="info-label">聊天背景</span>
           <span class="arrow">›</span>
@@ -154,10 +167,39 @@
           <span class="info-label">编辑联系人</span>
           <span class="arrow">›</span>
         </div>
+
+        <div class="info-item info-danger" @click="deleteContact">
+          <span class="info-label">删除好友</span>
+          <span class="arrow">›</span>
+        </div>
       </div>
     </div>
 
-    <!-- ==================== 编辑联系人页面 ==================== -->
+    <div v-if="showCardSelector" class="modal-overlay" @click="closeCardSelector">
+      <div class="modal-content" @click.stop>
+        <div class="modal-header">
+          <span class="modal-title">🎭 切换人设卡</span>
+          <span class="modal-close" @click="closeCardSelector">✕</span>
+        </div>
+        <div class="modal-body card-selector-body">
+          <div v-for="card in characterCards" :key="card.id" class="card-option" :class="{ active: currentCardId === card.id }" @click="selectCard(card)">
+            <div class="card-option-info">
+              <div class="card-option-name">{{ card.name }}</div>
+              <div class="card-option-preview">{{ card.prompt.slice(0, 40) }}{{ card.prompt.length > 40 ? '...' : '' }}</div>
+            </div>
+            <span v-if="currentCardId === card.id" class="card-option-check">✅</span>
+          </div>
+          <div class="card-option" :class="{ active: currentCardId === null }" @click="selectCard(null)">
+            <div class="card-option-info">
+              <div class="card-option-name">无（使用默认）</div>
+              <div class="card-option-preview">AI 使用默认提示词</div>
+            </div>
+            <span v-if="currentCardId === null" class="card-option-check">✅</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div v-else-if="showEditPage" class="edit-page">
       <div class="edit-header">
         <span class="back-btn" @click="closeEditPage">‹</span>
@@ -202,6 +244,7 @@ export default {
       messages: [],
       inputText: '',
       isLoading: false,
+      isTyping: false,
       storageKey: 'chat_history_',
 
       showMenu: false,
@@ -215,6 +258,8 @@ export default {
       showInfoPage: false,
       isMuted: false,
       isTop: false,
+      isBlocked: false,
+      showSearch: false,
       searchKeyword: '',
 
       showEditPage: false,
@@ -231,8 +276,11 @@ export default {
       pendingReplyIndex: null,
       isAiReplying: false,
 
-      // 聊天背景
       chatBgImage: '',
+
+      characterCards: [],
+      currentCardId: null,
+      showCardSelector: false,
     };
   },
   computed: {
@@ -240,18 +288,58 @@ export default {
       if (!this.searchKeyword) return this.messages;
       const kw = this.searchKeyword.toLowerCase();
       return this.messages.filter(m => m.content.toLowerCase().includes(kw));
-    }
+    },
+    groupedMessages() {
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+
+      const groups = {};
+      const msgs = this.filteredMessages;
+
+      msgs.forEach(msg => {
+        let dateLabel = '';
+        const msgDate = new Date(msg.timestamp || Date.now());
+        const msgDay = new Date(msgDate.getFullYear(), msgDate.getMonth(), msgDate.getDate());
+
+        if (msgDay.getTime() === today.getTime()) {
+          dateLabel = '今天';
+        } else if (msgDay.getTime() === yesterday.getTime()) {
+          dateLabel = '昨天';
+        } else {
+          const month = String(msgDate.getMonth() + 1).padStart(2, '0');
+          const day = String(msgDate.getDate()).padStart(2, '0');
+          dateLabel = `${month}月${day}日`;
+        }
+
+        if (!groups[dateLabel]) {
+          groups[dateLabel] = [];
+        }
+        groups[dateLabel].push(msg);
+      });
+
+      return Object.keys(groups).map(key => ({
+        dateLabel: key,
+        messages: groups[key],
+      }));
+    },
+    currentCardName() {
+      if (this.currentCardId === null) return null;
+      const card = this.characterCards.find(c => c.id === this.currentCardId);
+      return card ? card.name : null;
+    },
   },
   mounted() {
     this.roleId = Number(this.$route.query.id);
     this.loadContact();
     this.loadChat();
     this.loadSettings();
+    this.loadCharacterCards();
     const savedAuto = localStorage.getItem('autoReply_' + this.roleId);
     if (savedAuto !== null) {
       this.autoReply = savedAuto === 'true';
     }
-    // 加载聊天背景
     const bgKey = 'chat_bg_' + this.roleId;
     const savedBg = localStorage.getItem(bgKey);
     if (savedBg) {
@@ -272,23 +360,45 @@ export default {
       if (this.currentContact) {
         this.roleName = this.currentContact.name;
         this.isTop = this.currentContact.isTop || false;
+        this.currentCardId = this.currentContact.cardId || null;
+        this.isBlocked = this.currentContact.isBlocked || false;
       } else {
         const nameMap = { 1: '脱口秀演员', 2: '心理咨询师', 3: '程序员' };
         this.roleName = nameMap[this.roleId] || 'AI好友';
         this.isTop = false;
+        this.currentCardId = null;
+        this.isBlocked = false;
       }
     },
     loadChat() {
       const saved = localStorage.getItem(this.storageKey + this.roleId);
       if (saved) {
-        try { this.messages = JSON.parse(saved); } catch(e) {}
+        try {
+          const msgs = JSON.parse(saved);
+          this.messages = msgs.map(m => ({
+            ...m,
+            timestamp: m.timestamp || Date.now(),
+          }));
+        } catch(e) {}
       }
       if (!this.messages.length) {
-        this.messages = [{ role: 'ai', content: '你好！我是' + this.roleName }];
+        const timestamp = Date.now();
+        this.messages = [{ role: 'ai', content: '你好！我是' + this.roleName, timestamp }];
+        this.saveMessages();
       }
     },
     loadSettings() {
       this.isMuted = localStorage.getItem('mute_' + this.roleId) === 'true';
+    },
+    loadCharacterCards() {
+      const saved = localStorage.getItem('character_cards');
+      if (saved) {
+        try {
+          this.characterCards = JSON.parse(saved);
+        } catch (e) {
+          this.characterCards = [];
+        }
+      }
     },
     saveSettings() {
       localStorage.setItem('mute_' + this.roleId, String(this.isMuted));
@@ -296,15 +406,48 @@ export default {
     saveMessages() {
       localStorage.setItem(this.storageKey + this.roleId, JSON.stringify(this.messages));
     },
+    saveContact() {
+      if (!this.currentContact) return;
+      let contacts = [];
+      try {
+        const raw = localStorage.getItem('contacts');
+        if (raw) contacts = JSON.parse(raw);
+      } catch (e) {}
+      const idx = contacts.findIndex(c => c.id === this.currentContact.id);
+      if (idx !== -1) {
+        contacts[idx].cardId = this.currentCardId;
+        contacts[idx].prompt = this.getPromptForContact();
+        contacts[idx].isBlocked = this.isBlocked;
+        localStorage.setItem('contacts', JSON.stringify(contacts));
+      }
+    },
+    getPromptForContact() {
+      if (this.currentCardId !== null) {
+        const card = this.characterCards.find(c => c.id === this.currentCardId);
+        if (card) return card.prompt;
+      }
+      return this.currentContact?.prompt || '你是一个友好、乐于助人的AI助手。';
+    },
     goBack() { this.$router.push('/contacts'); },
 
-    // ---- 聊天信息 ----
-    handleSearchChat() {
-      const kw = prompt('请输入搜索关键词：');
-      if (kw !== null) {
-        this.searchKeyword = kw.trim();
-        this.showInfoPage = false;
+    toggleSearch() {
+      this.showSearch = !this.showSearch;
+      if (this.showSearch) {
+        this.$nextTick(() => {
+          this.$refs.searchInput?.focus();
+        });
+      } else {
+        this.searchKeyword = '';
       }
+    },
+    onSearchInput() {
+      const el = this.$refs.messageList;
+      if (el) el.scrollTop = 0;
+    },
+
+    handleSearchChat() {
+      this.showInfoPage = false;
+      this.toggleSearch();
     },
     toggleMute() {
       this.isMuted = !this.isMuted;
@@ -333,6 +476,32 @@ export default {
       localStorage.setItem('autoReply_' + this.roleId, String(this.autoReply));
       alert(this.autoReply ? '✅ 已开启AI自动回复' : '✅ 已关闭AI自动回复');
     },
+    toggleBlock() {
+      if (!this.currentContact) return;
+      this.isBlocked = !this.isBlocked;
+      this.currentContact.isBlocked = this.isBlocked;
+      this.saveContact();
+      alert(this.isBlocked ? '✅ 已拉黑该好友' : '✅ 已取消拉黑');
+    },
+    deleteContact() {
+      if (!this.currentContact) return;
+      if (!confirm(`确定要删除好友「${this.currentContact.name}」吗？\n删除后将移除所有聊天记录，此操作不可撤销！`)) return;
+
+      let contacts = [];
+      try {
+        const raw = localStorage.getItem('contacts');
+        if (raw) contacts = JSON.parse(raw);
+      } catch (e) {}
+      const idx = contacts.findIndex(c => c.id === this.currentContact.id);
+      if (idx !== -1) {
+        contacts.splice(idx, 1);
+        localStorage.setItem('contacts', JSON.stringify(contacts));
+      }
+
+      localStorage.removeItem(this.storageKey + this.roleId);
+      alert('✅ 已删除好友');
+      this.$router.push('/contacts');
+    },
     clearChat() {
       if (confirm('确定清空所有聊天记录吗？')) {
         this.messages = [];
@@ -341,7 +510,27 @@ export default {
       }
     },
 
-    // ---- 聊天背景 ----
+    openCardSelector() {
+      this.showCardSelector = true;
+    },
+    closeCardSelector() {
+      this.showCardSelector = false;
+    },
+    selectCard(card) {
+      if (card === null) {
+        this.currentCardId = null;
+      } else {
+        this.currentCardId = card.id;
+      }
+      if (this.currentContact) {
+        this.currentContact.cardId = this.currentCardId;
+        this.currentContact.prompt = this.getPromptForContact();
+        this.saveContact();
+      }
+      this.closeCardSelector();
+      alert(`✅ 已切换人设：${this.currentCardName || '无（默认）'}`);
+    },
+
     openBgSelector() {
       const input = document.createElement('input');
       input.type = 'file';
@@ -361,7 +550,6 @@ export default {
       input.click();
     },
 
-    // ---- 编辑联系人 ----
     openEditPage() {
       if (!this.currentContact) return;
       this.editName = this.currentContact.name || '';
@@ -427,23 +615,14 @@ export default {
       } else {
         this.currentContact.avatar = this.editAvatarEmoji || '😊';
       }
-      let contacts = [];
-      try {
-        const raw = localStorage.getItem('contacts');
-        if (raw) contacts = JSON.parse(raw);
-      } catch (e) {}
-      const idx = contacts.findIndex(c => c.id === this.currentContact.id);
-      if (idx !== -1) {
-        contacts[idx] = this.currentContact;
-        localStorage.setItem('contacts', JSON.stringify(contacts));
-      }
+      this.currentContact.cardId = this.currentCardId;
+      this.saveContact();
       this.roleName = this.currentContact.name;
       this.closeEditPage();
       this.showInfoPage = false;
       alert('联系人信息已更新');
     },
 
-    // ---- 表情 ----
     toggleEmojiPicker() {
       this.showEmojiPicker = !this.showEmojiPicker;
     },
@@ -452,7 +631,6 @@ export default {
       this.$refs.inputBox?.focus();
     },
 
-    // ---- 更多菜单 ----
     toggleMoreMenu() {
       this.showMoreMenu = !this.showMoreMenu;
     },
@@ -468,10 +646,21 @@ export default {
       alert('通话已结束（模拟）');
     },
 
-    // ===== 发送消息 =====
     async sendMessage() {
       const text = this.inputText.trim();
       if (!text || this.isLoading) return;
+
+      if (this.isBlocked) {
+        this.messages.push({
+          role: 'ai',
+          content: '对方已将你拉黑，无法发送消息',
+          timestamp: Date.now(),
+          status: 'error',
+        });
+        this.saveMessages();
+        this.scrollToBottom();
+        return;
+      }
 
       let finalText = text;
       if (this.quoteMsg) {
@@ -479,46 +668,125 @@ export default {
         this.clearQuote();
       }
 
-      this.messages.push({ role: 'user', content: finalText });
+      const timestamp = Date.now();
+      this.messages.push({ role: 'user', content: finalText, timestamp });
       this.inputText = '';
       this.saveMessages();
       this.scrollToBottom();
 
       if (this.autoReply) {
-        const aiIdx = this.messages.length;
-        this.messages.push({ role: 'ai', content: '🤔 思考中...' });
-        this.saveMessages();
-        this.scrollToBottom();
-
         this.isLoading = true;
+        this.isTyping = true;
+        this.saveMessages();
+
         try {
           const reply = await this.callAI(finalText);
-          this.messages[aiIdx].content = reply;
+          this.messages.push({
+            role: 'ai',
+            content: reply,
+            timestamp: Date.now(),
+            status: 'read',
+          });
         } catch (e) {
           console.error(e);
-          this.messages[aiIdx].content = '❌ AI回复出错';
+          this.messages.push({
+            role: 'ai',
+            content: '❌ AI回复出错，请检查 API 配置',
+            timestamp: Date.now(),
+            status: 'error',
+          });
         }
         this.isLoading = false;
+        this.isTyping = false;
         this.saveMessages();
         this.scrollToBottom();
       } else {
-        this.messages.push({ role: 'ai', content: '💬 点击信封触发AI回复' });
+        const aiTimestamp = Date.now();
+        this.messages.push({
+          role: 'ai',
+          content: '💬 点击信封触发AI回复',
+          timestamp: aiTimestamp,
+          status: 'pending',
+        });
         this.pendingReplyIndex = this.messages.length - 1;
         this.saveMessages();
         this.scrollToBottom();
       }
     },
 
-    // ===== AI回复按钮 =====
     async triggerAiReply() {
       if (this.autoReply) {
         alert('🤖 已开启自动回复，AI会自动回复，无需手动触发');
         return;
       }
-      if (this.pendingReplyIndex === null) {
-        alert('请先发送一条消息，再点击AI回复');
+
+      if (this.isBlocked) {
+        this.messages.push({
+          role: 'ai',
+          content: '对方已将你拉黑，无法发送消息',
+          timestamp: Date.now(),
+          status: 'error',
+        });
+        this.saveMessages();
+        this.scrollToBottom();
         return;
       }
+
+      const hasUserMessage = this.messages.some(m => m.role === 'user');
+      if (!hasUserMessage) {
+        this.isAiReplying = true;
+        const aiTimestamp = Date.now();
+        this.messages.push({
+          role: 'ai',
+          content: '🤔 思考中...',
+          timestamp: aiTimestamp,
+          status: 'thinking',
+        });
+        this.saveMessages();
+        this.scrollToBottom();
+
+        try {
+          const reply = await this.callAI('请主动发起一段对话，问候用户。');
+          this.messages[this.messages.length - 1].content = reply;
+          this.messages[this.messages.length - 1].status = 'read';
+        } catch (e) {
+          console.error(e);
+          this.messages[this.messages.length - 1].content = '❌ AI回复出错，请检查 API 配置';
+          this.messages[this.messages.length - 1].status = 'error';
+        }
+        this.isAiReplying = false;
+        this.saveMessages();
+        this.scrollToBottom();
+        return;
+      }
+
+      if (this.pendingReplyIndex === null) {
+        this.isAiReplying = true;
+        const aiTimestamp = Date.now();
+        this.messages.push({
+          role: 'ai',
+          content: '🤔 思考中...',
+          timestamp: aiTimestamp,
+          status: 'thinking',
+        });
+        this.saveMessages();
+        this.scrollToBottom();
+
+        try {
+          const reply = await this.callAI('请主动发起一段对话，问候用户。');
+          this.messages[this.messages.length - 1].content = reply;
+          this.messages[this.messages.length - 1].status = 'read';
+        } catch (e) {
+          console.error(e);
+          this.messages[this.messages.length - 1].content = '❌ AI回复出错，请检查 API 配置';
+          this.messages[this.messages.length - 1].status = 'error';
+        }
+        this.isAiReplying = false;
+        this.saveMessages();
+        this.scrollToBottom();
+        return;
+      }
+
       if (this.isAiReplying) {
         alert('AI正在回复中，请稍候...');
         return;
@@ -534,16 +802,19 @@ export default {
 
       this.isAiReplying = true;
       this.messages[this.pendingReplyIndex].content = '🤔 思考中...';
+      this.messages[this.pendingReplyIndex].status = 'thinking';
       this.saveMessages();
       this.scrollToBottom();
 
       try {
         const reply = await this.callAI(userMessage);
         this.messages[this.pendingReplyIndex].content = reply;
+        this.messages[this.pendingReplyIndex].status = 'read';
         this.pendingReplyIndex = null;
       } catch (e) {
         console.error(e);
-        this.messages[this.pendingReplyIndex].content = '❌ AI回复出错，请重试';
+        this.messages[this.pendingReplyIndex].content = '❌ AI回复出错，请检查 API 配置';
+        this.messages[this.pendingReplyIndex].status = 'error';
       }
 
       this.isAiReplying = false;
@@ -551,23 +822,59 @@ export default {
       this.scrollToBottom();
     },
 
-    // ===== 调用AI =====
     async callAI(userMessage) {
-      const API_KEY = import.meta.env.VITE_DASHSCOPE_API_KEY || 'sk-ws-H.EMERIEP.4JU7.MEUCIQDW384CGY2xvKlt8YIe0wwHHbMEl4Qd6O7Wdv16u-723QIgJpChpaQUXCrqTdfstlZd49cJfLWIWCE9lBXhDF8dwOc';
-      let messages = [];
-      if (this.currentContact && this.currentContact.prompt) {
-        const promptWithFormat = this.currentContact.prompt + '\n\n请仅以纯对话形式回复，不要包含任何动作、神态、心理或环境描写。只输出角色说的内容。';
-        messages.push({ role: 'system', content: promptWithFormat });
-      } else {
-        messages.push({ role: 'system', content: '你是一个友好、乐于助人的AI助手。' });
+      let apiConfig = {};
+      try {
+        const saved = localStorage.getItem('api_config');
+        if (saved) {
+          apiConfig = JSON.parse(saved);
+        }
+      } catch (e) {}
+
+      const baseURL = apiConfig.baseURL || 'https://dashscope.aliyuncs.com/compatible-mode/v1';
+      const apiKey = apiConfig.apiKey || '';
+      const model = apiConfig.model || 'qwen3.6-flash';
+
+      if (!apiKey) {
+        throw new Error('请先在设置中配置 API Key');
       }
-      messages.push({ role: 'user', content: userMessage });
-      const res = await fetch('https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', {
+
+      let prompt = '你是一个友好、乐于助人的AI助手。';
+
+      if (this.currentCardId !== null) {
+        const card = this.characterCards.find(c => c.id === this.currentCardId);
+        if (card) {
+          prompt = card.prompt;
+        }
+      } else if (this.currentContact && this.currentContact.prompt) {
+        prompt = this.currentContact.prompt;
+      }
+
+      const promptWithFormat = prompt + '\n\n请仅以纯对话形式回复，不要包含任何动作、神态、心理或环境描写。只输出角色说的内容。';
+
+      const messages = [
+        { role: 'system', content: promptWithFormat },
+        { role: 'user', content: userMessage },
+      ];
+
+      const res = await fetch(`${baseURL}/chat/completions`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${API_KEY}` },
-        body: JSON.stringify({ model: 'qwen3.6-flash', messages: messages, max_tokens: 500 })
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: model,
+          messages: messages,
+          max_tokens: 500,
+        }),
       });
-      if (!res.ok) throw new Error('API错误');
+
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error?.message || 'API 请求失败');
+      }
+
       const data = await res.json();
       return data.choices[0].message.content;
     },
@@ -579,7 +886,6 @@ export default {
       });
     },
 
-    // ===== 撤回功能 =====
     handleRecall() {
       if (!this.selectedMsg) return;
       if (this.selectedMsg.role !== 'user') {
@@ -593,7 +899,6 @@ export default {
       this.closeMenu();
     },
 
-    // ---- 长按菜单 ----
     onTouchStart(msg, idx, e) {
       if (e.target.closest('.input-area')) return;
       this.selectedMsg = msg;
@@ -650,7 +955,7 @@ export default {
         favorites.push({
           content: this.selectedMsg.content,
           from: this.roleName || '好友',
-          collectedAt: new Date().toLocaleString()
+          collectedAt: new Date().toLocaleString(),
         });
         localStorage.setItem('favorites', JSON.stringify(favorites));
         alert('✅ 已收藏');
@@ -683,7 +988,6 @@ export default {
 </script>
 
 <style scoped>
-/* ===== 整体 ===== */
 .chat-room {
   display: flex;
   flex-direction: column;
@@ -699,8 +1003,6 @@ export default {
   height: 100%;
   overflow: hidden;
 }
-
-/* ===== 头部 ===== */
 .chat-header {
   height: 50px;
   background: #ededed;
@@ -724,6 +1026,16 @@ export default {
   margin-left: 12px;
   flex: 1;
 }
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.search-btn {
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px;
+}
 .menu-dots {
   font-size: 24px;
   font-weight: 600;
@@ -731,8 +1043,31 @@ export default {
   padding: 0 8px;
   color: #1a1a1a;
 }
-
-/* ===== 消息列表（支持背景图） ===== */
+.search-bar {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  background: #f5f5f5;
+  border-bottom: 1px solid #e0e0e0;
+  flex-shrink: 0;
+}
+.search-input {
+  flex: 1;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 20px;
+  font-size: 14px;
+  outline: none;
+  background: #fff;
+}
+.search-cancel {
+  padding: 6px 12px;
+  border: none;
+  background: none;
+  font-size: 14px;
+  color: #07c160;
+  cursor: pointer;
+}
 .message-list {
   flex: 1;
   min-height: 0;
@@ -740,11 +1075,17 @@ export default {
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  background-color: #f8f8f8; /* 默认背景色 */
+  background-color: #f8f8f8;
+}
+.date-divider {
+  text-align: center;
+  font-size: 12px;
+  color: #999;
+  padding: 10px 0 6px;
 }
 .message-item {
   display: flex;
@@ -752,6 +1093,12 @@ export default {
 }
 .message-item.user { align-self: flex-end; }
 .message-item.ai { align-self: flex-start; }
+.bubble-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.message-item.ai .bubble-wrapper { align-items: flex-start; }
 .bubble {
   padding: 10px 14px;
   border-radius: 12px;
@@ -769,13 +1116,37 @@ export default {
   color: #1a1a1a;
   border-bottom-left-radius: 4px;
 }
+.read-status {
+  font-size: 10px;
+  color: #999;
+  margin-top: 2px;
+}
+.typing-bubble {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 16px;
+  min-width: 60px;
+}
+.typing-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #999;
+  animation: typingDot 1.4s infinite;
+}
+.typing-dot:nth-child(2) { animation-delay: 0.2s; }
+.typing-dot:nth-child(3) { animation-delay: 0.4s; }
+@keyframes typingDot {
+  0%, 60%, 100% { transform: scale(0.8); opacity: 0.4; }
+  30% { transform: scale(1.2); opacity: 1; }
+}
 .search-empty {
   text-align: center;
   color: #999;
   padding: 20px 0;
 }
-
-/* ===== 引用栏 ===== */
 .quote-bar {
   display: flex;
   align-items: center;
@@ -794,8 +1165,6 @@ export default {
   cursor: pointer;
   color: #999;
 }
-
-/* ===== 表情面板 ===== */
 .emoji-panel {
   background: #fff;
   border-top: 1px solid #ddd;
@@ -804,8 +1173,6 @@ export default {
   overflow-y: auto;
   flex-shrink: 0;
 }
-
-/* ===== 输入区域 ===== */
 .input-area {
   display: flex;
   align-items: center;
@@ -895,8 +1262,6 @@ export default {
 .ai-trigger-btn .ai-badge.active {
   color: #07c160;
 }
-
-/* ===== 长按浮动菜单 ===== */
 .menu-backdrop {
   position: fixed;
   top: 0;
@@ -934,8 +1299,6 @@ export default {
 .float-menu-item:active {
   background: rgba(255,255,255,0.2);
 }
-
-/* ===== 更多菜单 ===== */
 .menu-overlay {
   position: fixed;
   top: 0;
@@ -976,8 +1339,6 @@ export default {
   font-weight: 500;
   color: #ff3b30;
 }
-
-/* ===== 聊天信息页面 ===== */
 .info-page {
   position: absolute;
   top: 0; left: 0; right: 0; bottom: 0;
@@ -1032,8 +1393,11 @@ export default {
   font-weight: 500;
   color: #1a1a1a;
 }
-
-/* ===== 功能列表 ===== */
+.info-card {
+  font-size: 12px;
+  color: #07c160;
+  margin-top: 4px;
+}
 .info-list {
   flex: 1;
   background: #fff;
@@ -1056,12 +1420,15 @@ export default {
   font-size: 15px;
   color: #1a1a1a;
 }
+.info-badge {
+  font-size: 13px;
+  color: #07c160;
+  margin-right: 8px;
+}
 .arrow {
   color: #ccc;
   font-size: 18px;
 }
-
-/* ===== 圆形开关 ===== */
 .toggle-item {
   display: flex;
   justify-content: space-between;
@@ -1096,8 +1463,104 @@ export default {
 .toggle-switch.active .toggle-knob {
   transform: translateX(20px);
 }
-
-/* ===== 编辑页面 ===== */
+.info-danger {
+  color: #ff3b30 !important;
+}
+.info-danger .info-label {
+  color: #ff3b30 !important;
+}
+.card-selector-body {
+  padding: 8px 16px 16px;
+}
+.card-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  border: 2px solid transparent;
+  transition: border-color 0.2s;
+  background: #f8f8f8;
+}
+.card-option.active {
+  border-color: #07c160;
+  background: #f0f7f0;
+}
+.card-option:active {
+  background: #e8e8e8;
+}
+.card-option-info {
+  flex: 1;
+  min-width: 0;
+}
+.card-option-name {
+  font-size: 15px;
+  font-weight: 500;
+  color: #1a1a1a;
+}
+.card-option-preview {
+  font-size: 12px;
+  color: #888;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-option-check {
+  font-size: 18px;
+  margin-left: 8px;
+  flex-shrink: 0;
+}
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0,0,0,0.5);
+  z-index: 999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.modal-content {
+  background: #fff;
+  border-radius: 16px;
+  width: 100%;
+  max-width: 420px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+}
+.modal-header {
+  display: flex;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid #f0f0f0;
+  flex-shrink: 0;
+}
+.modal-title {
+  flex: 1;
+  font-size: 17px;
+  font-weight: 600;
+  color: #1a1a1a;
+}
+.modal-close {
+  font-size: 20px;
+  color: #999;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.modal-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+}
 .edit-page {
   position: absolute;
   top: 0; left: 0; right: 0; bottom: 0;

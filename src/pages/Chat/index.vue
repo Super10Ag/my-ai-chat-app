@@ -45,13 +45,26 @@
           style="margin-top:10px;"
           @keydown.enter="confirmAdd"
         />
+
+        <!-- 人设卡选择 -->
+        <div class="dialog-select-group">
+          <label class="dialog-label">关联人设卡</label>
+          <select v-model="selectedCardId" class="dialog-select">
+            <option :value="null">无（使用默认提示词）</option>
+            <option v-for="card in characterCards" :key="card.id" :value="card.id">
+              {{ card.name }}
+            </option>
+          </select>
+        </div>
+
         <textarea
           v-model="newPrompt"
           class="dialog-input"
-          placeholder="输入角色人设（例如：你是一位古风诗人...）"
-          rows="4"
+          placeholder="输入自定义人设（选填，会覆盖人设卡）"
+          rows="3"
           style="margin-top:10px; resize:vertical;"
         ></textarea>
+
         <div class="dialog-actions">
           <button class="dialog-btn cancel" @click="closeDialog">取消</button>
           <button class="dialog-btn confirm" @click="confirmAdd">添加</button>
@@ -66,14 +79,17 @@ export default {
   data() {
     return {
       contactList: [],
+      characterCards: [],
       showDialog: false,
       newName: '',
       newDesc: '',
-      newPrompt: ''
+      newPrompt: '',
+      selectedCardId: null,
     };
   },
   mounted() {
     this.loadContacts();
+    this.loadCharacterCards();
   },
   methods: {
     loadContacts() {
@@ -85,7 +101,6 @@ export default {
           this.contactList = [];
         }
       }
-      // 如果没有数据，初始化默认三个角色
       if (!this.contactList.length) {
         this.contactList = [
           {
@@ -95,6 +110,7 @@ export default {
             color: '#FF6B6B',
             avatarText: '脱',
             isTop: false,
+            cardId: null,
             prompt: '你是一位脱口秀演员，说话幽默风趣，喜欢用段子表达观点。回答要生动有趣，不要太正经。'
           },
           {
@@ -104,6 +120,7 @@ export default {
             color: '#4ECDC4',
             avatarText: '心',
             isTop: false,
+            cardId: null,
             prompt: '你是一位心理咨询师，语气温柔耐心，善于倾听和理解他人。回答要温暖、有共情力。'
           },
           {
@@ -113,22 +130,32 @@ export default {
             color: '#45B7D1',
             avatarText: '程',
             isTop: false,
+            cardId: null,
             prompt: '你是一位程序员，思维严谨，逻辑清晰。回答要简洁、有条理，偶尔可以自嘲一下程序员的生活。'
           }
         ];
         this.saveContacts();
       } else {
-        // 确保每个联系人有 isTop 字段（兼容旧数据）
         this.contactList.forEach(c => {
           if (c.isTop === undefined) c.isTop = false;
+          if (c.cardId === undefined) c.cardId = null;
         });
-        // 排序：置顶的排在前面
         this.contactList.sort((a, b) => {
           if (a.isTop && !b.isTop) return -1;
           if (!a.isTop && b.isTop) return 1;
           return 0;
         });
-        this.saveContacts(); // 保存排序后的顺序
+        this.saveContacts();
+      }
+    },
+    loadCharacterCards() {
+      const saved = localStorage.getItem('character_cards');
+      if (saved) {
+        try {
+          this.characterCards = JSON.parse(saved);
+        } catch (e) {
+          this.characterCards = [];
+        }
       }
     },
     saveContacts() {
@@ -138,11 +165,11 @@ export default {
       this.$router.push(`/chatroom?id=${item.id}`);
     },
     openAddDialog() {
-      console.log('加号被点击');
       this.showDialog = true;
       this.newName = '';
       this.newDesc = '';
       this.newPrompt = '';
+      this.selectedCardId = null;
     },
     closeDialog() {
       this.showDialog = false;
@@ -152,18 +179,30 @@ export default {
         alert('请输入角色名称');
         return;
       }
-      if (!this.newPrompt.trim()) {
-        alert('请输入角色人设（AI 将根据人设来回复）');
-        return;
+
+      // 确定最终的人设
+      let finalPrompt = this.newPrompt.trim();
+      // 如果选了人设卡且没有自定义人设，使用人设卡的 prompt
+      if (this.selectedCardId && !finalPrompt) {
+        const card = this.characterCards.find(c => c.id === this.selectedCardId);
+        if (card) {
+          finalPrompt = card.prompt;
+        }
       }
+      // 如果既没有人设卡也没有自定义人设，使用默认
+      if (!finalPrompt) {
+        finalPrompt = '你是一个友好、乐于助人的AI助手。';
+      }
+
       const newItem = {
         id: Date.now(),
         name: this.newName.trim(),
         desc: this.newDesc.trim() || '新AI好友',
         color: '#07c160',
         avatarText: this.newName.trim().charAt(0),
-        isTop: false,  // 默认不置顶
-        prompt: this.newPrompt.trim()
+        isTop: false,
+        cardId: this.selectedCardId,
+        prompt: finalPrompt,
       };
       this.contactList.push(newItem);
       this.saveContacts();
@@ -291,7 +330,7 @@ export default {
   background: #fff;
   border-radius: 16px;
   padding: 28px 24px 20px;
-  width: 320px;
+  width: 340px;
   max-width: 90vw;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
 }
@@ -304,7 +343,7 @@ export default {
 }
 .dialog-input {
   width: 100%;
-  padding: 12px 14px;
+  padding: 10px 14px;
   border: 1px solid #e0e0e0;
   border-radius: 8px;
   font-size: 15px;
@@ -315,10 +354,34 @@ export default {
 .dialog-input:focus {
   border-color: #07c160;
 }
+.dialog-select-group {
+  margin-top: 10px;
+}
+.dialog-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: #666;
+  margin-bottom: 4px;
+}
+.dialog-select {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 15px;
+  outline: none;
+  background: #fff;
+  color: #1a1a1a;
+  cursor: pointer;
+}
+.dialog-select:focus {
+  border-color: #07c160;
+}
 .dialog-actions {
   display: flex;
   gap: 12px;
-  margin-top: 20px;
+  margin-top: 16px;
 }
 .dialog-btn {
   flex: 1;
