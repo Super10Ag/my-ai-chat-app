@@ -1,20 +1,20 @@
 import { fileURLToPath, URL } from 'node:url'
-
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [
     vue(),
     vueDevTools(),
   ],
-  // ========== 新增 server 配置（让手机能访问） ==========
+  // ========== server 配置（让手机能访问） ==========
   server: {
     host: true,   // 允许局域网访问
-    port: 5173    // 端口号（默认就是5173，可以不改）
+    port: 5173    // 端口号
   },
+  // ========== 部署路径配置 ==========
+  base: '/',      // 根目录部署，不要改
   // ==================================================
   resolve: {
     alias: {
