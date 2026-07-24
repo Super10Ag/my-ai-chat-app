@@ -41,7 +41,10 @@
 export default {
   data() {
     return {
-      currentTab: 'contacts'
+      currentTab: 'contacts',
+      hasUnread: false,
+      originalTitle: '',
+      notifyTimer: null,
     };
   },
   computed: {
@@ -60,7 +63,18 @@ export default {
         const map = { '/contacts': 'contacts', '/discover': 'discover', '/me': 'me' };
         const tab = map[newPath] || 'contacts';
         if (this.currentTab !== tab) this.currentTab = tab;
+        if (tab === 'contacts') {
+          this.clearNotification();
+        }
       }
+    }
+  },
+  mounted() {
+    this.originalTitle = document.title;
+    const savedUnread = localStorage.getItem('hasUnread');
+    if (savedUnread === 'true') {
+      this.hasUnread = true;
+      this.startTitleFlash();
     }
   },
   methods: {
@@ -68,8 +82,40 @@ export default {
       if (this.currentTab === tab) return;
       this.currentTab = tab;
       this.$router.push(`/${tab}`);
-    }
-  }
+      if (tab === 'contacts') {
+        this.clearNotification();
+      }
+    },
+    onNewMessage() {
+      this.hasUnread = true;
+      localStorage.setItem('hasUnread', 'true');
+      this.startTitleFlash();
+    },
+    onReadMessages() {
+      this.clearNotification();
+    },
+    clearNotification() {
+      this.hasUnread = false;
+      localStorage.removeItem('hasUnread');
+      this.stopTitleFlash();
+      document.title = this.originalTitle;
+    },
+    startTitleFlash() {
+      if (this.notifyTimer) return;
+      let flash = true;
+      this.notifyTimer = setInterval(() => {
+        document.title = flash ? '🔴 新消息' : this.originalTitle;
+        flash = !flash;
+      }, 800);
+    },
+    stopTitleFlash() {
+      if (this.notifyTimer) {
+        clearInterval(this.notifyTimer);
+        this.notifyTimer = null;
+      }
+      document.title = this.originalTitle;
+    },
+  },
 };
 </script>
 
@@ -77,25 +123,22 @@ export default {
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body { height: 100%; overflow: hidden; }
 
-/* 默认桌面端样式（手机框） */
 #app {
   display: flex;
   flex-direction: column;
-  height: 100dvh; /* 使用动态视口高度 */
+  height: 100dvh;
   max-width: 430px;
   margin: 0 auto;
   background: #ffffff;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow: hidden;
   box-shadow: 0 0 20px rgba(0,0,0,0.08);
-  /* 安全区域适配 */
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
 
-/* 手机端适配 */
 @media (max-width: 430px) {
   #app {
     max-width: 100%;
@@ -106,7 +149,6 @@ html, body { height: 100%; overflow: hidden; }
   }
 }
 
-/* 平板和桌面端适配 */
 @media (min-width: 431px) {
   #app {
     max-width: 430px;
@@ -132,9 +174,11 @@ html, body { height: 100%; overflow: hidden; }
   color: #1a1a1a;
   letter-spacing: 0.5px;
 }
+
 .page-container {
   flex: 1;
-  overflow-y: scroll;
+  min-height: 0;
+  overflow-y: auto;
   overflow-x: hidden;
   background: #ffffff;
   scrollbar-gutter: stable;
@@ -147,12 +191,14 @@ html, body { height: 100%; overflow: hidden; }
   background: #ccc;
   border-radius: 4px;
 }
+
 .tab-bar {
   display: flex;
   height: 60px;
   background: #f7f7f7;
   border-top: 1px solid #d9d9d9;
   flex-shrink: 0;
+  position: relative;
 }
 .tab-item {
   flex: 1;
@@ -164,8 +210,26 @@ html, body { height: 100%; overflow: hidden; }
   color: #999999;
   transition: color 0.15s;
   user-select: none;
+  position: relative;
 }
 .tab-item.active { color: #07c160; }
 .tab-icon { font-size: 24px; line-height: 1.2; }
 .tab-label { font-size: 10px; margin-top: 2px; }
+
+.tab-badge {
+  position: absolute;
+  top: 4px;
+  right: 50%;
+  transform: translateX(20px);
+  width: 10px;
+  height: 10px;
+  background: #ff3b30;
+  border-radius: 50%;
+  border: 2px solid #f7f7f7;
+  animation: pulse 1.5s infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: translateX(20px) scale(1); }
+  50% { opacity: 0.6; transform: translateX(20px) scale(0.9); }
+}
 </style>

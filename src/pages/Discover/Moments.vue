@@ -1,7 +1,7 @@
 <template>
   <div class="moments-container">
     <!-- 顶部导航 + 封面 -->
-    <MomentHeader @publish="openEditor" />
+    <MomentHeader @publish="openEditor('image')" @goProfile="goToProfile" />
 
     <!-- 动态列表 -->
     <div class="moments-list" ref="listRef">
@@ -24,6 +24,7 @@
     <!-- 发布编辑器 -->
     <PostEditor
       v-if="showEditor"
+      :mode="editorMode"
       @close="showEditor = false"
       @post="handlePost"
     />
@@ -51,6 +52,7 @@ export default {
     return {
       posts: [],
       showEditor: false,
+      editorMode: 'image',
       showActionSheet: false,
       selectedPost: null,
     };
@@ -66,8 +68,30 @@ export default {
       }
       if (!this.posts.length) {
         this.posts = [
-          { id: 1, avatar: '🤖', name: 'AI助手', content: '今天学习了 Vue 3 的新特性！', images: [], location: '成都·软件园', time: '2小时前', likes: 3, liked: false, comments: [] },
-          { id: 2, avatar: '🌙', name: '迟谕', content: '今晚月色真美。', images: [], location: '成都·兴隆湖', time: '5小时前', likes: 5, liked: false, comments: [] }
+          {
+            id: 1,
+            avatar: '🤖',
+            name: 'AI助手',
+            content: '今天学习了 Vue 3 的新特性！',
+            images: [],
+            location: '成都·软件园',
+            time: '2小时前',
+            likes: 3,
+            liked: false,
+            comments: []
+          },
+          {
+            id: 2,
+            avatar: '🌙',
+            name: '迟谕',
+            content: '今晚月色真美。',
+            images: [],
+            location: '成都·兴隆湖',
+            time: '5小时前',
+            likes: 5,
+            liked: false,
+            comments: []
+          }
         ];
         this.savePosts();
       }
@@ -75,19 +99,20 @@ export default {
     savePosts() {
       localStorage.setItem('posts', JSON.stringify(this.posts));
     },
-    openEditor() {
+    goToProfile() {
+      this.$router.push('/profile');
+    },
+    openEditor(mode) {
+      this.editorMode = mode;
       this.showEditor = true;
     },
     handlePost(data) {
-      if (!data.content.trim() && (!data.images || data.images.length === 0)) {
-        alert('请至少输入文字或选择图片');
-        return;
-      }
+      if (!data.content.trim()) return;
       const newPost = {
         id: Date.now(),
         avatar: '😊',
         name: '我',
-        content: data.content.trim() || '',
+        content: data.content.trim(),
         images: data.images || [],
         location: '',
         time: '刚刚',
@@ -127,7 +152,11 @@ export default {
     handleFavorite() {
       if (this.selectedPost) {
         const favorites = JSON.parse(localStorage.getItem('favorites') || '[]');
-        favorites.push({ content: this.selectedPost.content, from: this.selectedPost.name, collectedAt: new Date().toLocaleString() });
+        favorites.push({
+          content: this.selectedPost.content,
+          from: this.selectedPost.name,
+          collectedAt: new Date().toLocaleString()
+        });
         localStorage.setItem('favorites', JSON.stringify(favorites));
         alert('已收藏');
       }
@@ -138,9 +167,33 @@ export default {
 </script>
 
 <style scoped>
-.moments-container { display: flex; flex-direction: column; height: 100%; background: #fff; overflow: hidden; }
-.moments-list { flex: 1; overflow-y: auto; padding: 0 16px; }
-.empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 60%; color: #999; }
-.empty-state p { margin-top: 12px; font-size: 16px; }
-.empty-state .sub { font-size: 13px; color: #bbb; }
+.moments-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #fff;
+  overflow: hidden;
+}
+.moments-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 16px;
+}
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 60%;
+  color: #999;
+}
+.empty-state p {
+  margin-top: 12px;
+  font-size: 16px;
+}
+.empty-state .sub {
+  font-size: 13px;
+  color: #bbb;
+  margin-top: 4px;
+}
 </style>

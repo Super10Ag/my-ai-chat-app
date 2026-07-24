@@ -7,6 +7,11 @@
         <span class="item-label">朋友圈</span>
         <span class="item-arrow">›</span>
       </div>
+      <div class="list-item" @click="goToAlbum">
+        <span class="item-icon">🖼️</span>
+        <span class="item-label">我的相册</span>
+        <span class="item-arrow">›</span>
+      </div>
       <div class="list-item" @click="goToFavorites">
         <span class="item-icon">⭐</span>
         <span class="item-label">我的收藏</span>
@@ -86,6 +91,9 @@ export default {
     goToMoments() {
       this.$router.push('/moments');
     },
+    goToAlbum() {
+      this.$router.push('/album');
+    },
     goToFavorites() {
       this.showFavorites = true;
     },
@@ -154,7 +162,6 @@ export default {
   font-weight: 300;
 }
 
-/* ===== 收藏弹窗 ===== */
 .modal-overlay {
   position: fixed;
   top: 0;

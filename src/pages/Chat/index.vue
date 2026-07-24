@@ -1,6 +1,19 @@
 <template>
   <div class="chat-page">
-    <!-- 联系人列表 -->
+    <!-- 通知条 -->
+    <div v-if="showNotification" class="notification-bar" @click="goToChat">
+      <span class="notif-icon">💬</span>
+      <span class="notif-text">你有新的AI回复</span>
+      <span class="notif-close" @click.stop="dismissNotification">✕</span>
+    </div>
+
+    <!-- 创建群聊入口 -->
+    <div class="create-group-entry" @click="$router.push('/create-group')">
+      <span class="entry-icon">👥</span>
+      <span class="entry-label">创建群聊</span>
+      <span class="entry-arrow">›</span>
+    </div>
+
     <div class="contact-list">
       <div
         v-for="item in contactList"
@@ -35,7 +48,7 @@
         <input
           v-model="newName"
           class="dialog-input"
-          placeholder="输入角色名称（如：迟谕）"
+          placeholder="输入角色名称"
           @keydown.enter="confirmAdd"
         />
         <input
@@ -45,26 +58,13 @@
           style="margin-top:10px;"
           @keydown.enter="confirmAdd"
         />
-
-        <!-- 人设卡选择 -->
-        <div class="dialog-select-group">
-          <label class="dialog-label">关联人设卡</label>
-          <select v-model="selectedCardId" class="dialog-select">
-            <option :value="null">无（使用默认提示词）</option>
-            <option v-for="card in characterCards" :key="card.id" :value="card.id">
-              {{ card.name }}
-            </option>
-          </select>
-        </div>
-
         <textarea
           v-model="newPrompt"
           class="dialog-input"
-          placeholder="输入自定义人设（选填，会覆盖人设卡）"
-          rows="3"
+          placeholder="输入角色人设（AI将根据此设定回复）"
+          rows="4"
           style="margin-top:10px; resize:vertical;"
         ></textarea>
-
         <div class="dialog-actions">
           <button class="dialog-btn cancel" @click="closeDialog">取消</button>
           <button class="dialog-btn confirm" @click="confirmAdd">添加</button>
@@ -79,17 +79,20 @@ export default {
   data() {
     return {
       contactList: [],
-      characterCards: [],
       showDialog: false,
       newName: '',
       newDesc: '',
       newPrompt: '',
-      selectedCardId: null,
+      showNotification: false,
     };
   },
   mounted() {
     this.loadContacts();
-    this.loadCharacterCards();
+    this.checkNotification();
+    window.addEventListener('storage', this.checkNotification);
+  },
+  beforeDestroy() {
+    window.removeEventListener('storage', this.checkNotification);
   },
   methods: {
     loadContacts() {
@@ -102,38 +105,7 @@ export default {
         }
       }
       if (!this.contactList.length) {
-        this.contactList = [
-          {
-            id: 1,
-            name: '脱口秀演员',
-            desc: '幽默风趣，喜欢讲段子',
-            color: '#FF6B6B',
-            avatarText: '脱',
-            isTop: false,
-            cardId: null,
-            prompt: '你是一位脱口秀演员，说话幽默风趣，喜欢用段子表达观点。回答要生动有趣，不要太正经。'
-          },
-          {
-            id: 2,
-            name: '心理咨询师',
-            desc: '温柔耐心，善于倾听',
-            color: '#4ECDC4',
-            avatarText: '心',
-            isTop: false,
-            cardId: null,
-            prompt: '你是一位心理咨询师，语气温柔耐心，善于倾听和理解他人。回答要温暖、有共情力。'
-          },
-          {
-            id: 3,
-            name: '程序员',
-            desc: '严谨逻辑，爱写代码',
-            color: '#45B7D1',
-            avatarText: '程',
-            isTop: false,
-            cardId: null,
-            prompt: '你是一位程序员，思维严谨，逻辑清晰。回答要简洁、有条理，偶尔可以自嘲一下程序员的生活。'
-          }
-        ];
+        this.contactList = [];
         this.saveContacts();
       } else {
         this.contactList.forEach(c => {
@@ -148,18 +120,23 @@ export default {
         this.saveContacts();
       }
     },
-    loadCharacterCards() {
-      const saved = localStorage.getItem('character_cards');
-      if (saved) {
-        try {
-          this.characterCards = JSON.parse(saved);
-        } catch (e) {
-          this.characterCards = [];
-        }
-      }
-    },
     saveContacts() {
       localStorage.setItem('contacts', JSON.stringify(this.contactList));
+    },
+    checkNotification() {
+      const hasUnread = localStorage.getItem('hasUnread') === 'true';
+      this.showNotification = hasUnread;
+    },
+    dismissNotification() {
+      this.showNotification = false;
+      localStorage.removeItem('hasUnread');
+      this.$emit('read-messages');
+    },
+    goToChat() {
+      this.dismissNotification();
+      if (this.contactList.length > 0) {
+        this.enterChat(this.contactList[0]);
+      }
     },
     enterChat(item) {
       this.$router.push(`/chatroom?id=${item.id}`);
@@ -169,7 +146,6 @@ export default {
       this.newName = '';
       this.newDesc = '';
       this.newPrompt = '';
-      this.selectedCardId = null;
     },
     closeDialog() {
       this.showDialog = false;
@@ -179,21 +155,10 @@ export default {
         alert('请输入角色名称');
         return;
       }
-
-      // 确定最终的人设
-      let finalPrompt = this.newPrompt.trim();
-      // 如果选了人设卡且没有自定义人设，使用人设卡的 prompt
-      if (this.selectedCardId && !finalPrompt) {
-        const card = this.characterCards.find(c => c.id === this.selectedCardId);
-        if (card) {
-          finalPrompt = card.prompt;
-        }
+      if (!this.newPrompt.trim()) {
+        alert('请输入角色人设（AI将根据此设定回复）');
+        return;
       }
-      // 如果既没有人设卡也没有自定义人设，使用默认
-      if (!finalPrompt) {
-        finalPrompt = '你是一个友好、乐于助人的AI助手。';
-      }
-
       const newItem = {
         id: Date.now(),
         name: this.newName.trim(),
@@ -201,15 +166,14 @@ export default {
         color: '#07c160',
         avatarText: this.newName.trim().charAt(0),
         isTop: false,
-        cardId: this.selectedCardId,
-        prompt: finalPrompt,
+        prompt: this.newPrompt.trim(),
       };
       this.contactList.push(newItem);
       this.saveContacts();
       this.closeDialog();
       alert(`✅ 已添加「${newItem.name}」`);
-    }
-  }
+    },
+  },
 };
 </script>
 
@@ -313,6 +277,62 @@ export default {
   font-weight: 300;
   line-height: 1;
 }
+
+.notification-bar {
+  display: flex;
+  align-items: center;
+  padding: 10px 16px;
+  background: #e8f5e9;
+  border-bottom: 1px solid #c8e6c9;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.notif-icon {
+  font-size: 20px;
+  margin-right: 10px;
+}
+.notif-text {
+  flex: 1;
+  font-size: 14px;
+  color: #2e7d32;
+  font-weight: 500;
+}
+.notif-close {
+  font-size: 16px;
+  color: #999;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+/* ===== 创建群聊入口 ===== */
+.create-group-entry {
+  display: flex;
+  align-items: center;
+  padding: 14px 16px;
+  margin: 8px 16px 12px 16px;
+  background: #f0f7ff;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.1s;
+  border: 1px solid #d6e8ff;
+}
+.create-group-entry:active {
+  background: #e0edff;
+}
+.entry-icon {
+  font-size: 24px;
+  margin-right: 12px;
+}
+.entry-label {
+  flex: 1;
+  font-size: 16px;
+  color: #1a1a1a;
+}
+.entry-arrow {
+  color: #ccc;
+  font-size: 18px;
+}
+
 .dialog-overlay {
   position: fixed;
   top: 0;
@@ -352,30 +372,6 @@ export default {
   box-sizing: border-box;
 }
 .dialog-input:focus {
-  border-color: #07c160;
-}
-.dialog-select-group {
-  margin-top: 10px;
-}
-.dialog-label {
-  display: block;
-  font-size: 13px;
-  font-weight: 500;
-  color: #666;
-  margin-bottom: 4px;
-}
-.dialog-select {
-  width: 100%;
-  padding: 10px 14px;
-  border: 1px solid #e0e0e0;
-  border-radius: 8px;
-  font-size: 15px;
-  outline: none;
-  background: #fff;
-  color: #1a1a1a;
-  cursor: pointer;
-}
-.dialog-select:focus {
   border-color: #07c160;
 }
 .dialog-actions {

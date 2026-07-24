@@ -1,13 +1,25 @@
 <template>
   <div class="chat-room">
     <div v-if="!showInfoPage && !showEditPage" class="chat-main">
+      <!-- 聊天头部 -->
       <div class="chat-header">
         <span class="back-btn" @click="goBack">‹</span>
-        <span class="chat-title">{{ roleName }}</span>
+        <span class="chat-title">{{ displayName }}</span>
         <span class="header-actions">
           <span class="search-btn" @click="toggleSearch">🔍</span>
           <span class="menu-dots" @click="showInfoPage = true">⋯</span>
         </span>
+      </div>
+
+      <!-- 多选模式顶部栏 -->
+      <div v-if="multiSelectMode" class="multi-select-bar">
+        <span class="multi-select-info">已选 {{ selectedMessages.length }} 条</span>
+        <div class="multi-select-actions">
+          <button @click="batchDelete" class="multi-btn delete">删除</button>
+          <button @click="batchFavorite" class="multi-btn favorite">收藏</button>
+          <button @click="batchForward" class="multi-btn forward">转发</button>
+          <button @click="exitMultiSelect" class="multi-btn cancel">取消</button>
+        </div>
       </div>
 
       <div v-if="showSearch" class="search-bar">
@@ -15,13 +27,36 @@
         <button class="search-cancel" @click="toggleSearch">取消</button>
       </div>
 
+      <!-- 消息列表 -->
       <div class="message-list" ref="messageList" :style="chatBgImage ? { backgroundImage: 'url(' + chatBgImage + ')' } : {}">
         <template v-for="(group, gIdx) in groupedMessages" :key="gIdx">
           <div class="date-divider">{{ group.dateLabel }}</div>
-          <div v-for="(msg, idx) in group.messages" :key="idx" class="message-item" :class="msg.role" @touchstart="onTouchStart(msg, idx, $event)" @touchend="onTouchEnd" @click="onMsgClick">
-            <div class="bubble-wrapper">
-              <div class="bubble">{{ msg.content }}</div>
-              <span v-if="msg.role === 'ai' && msg.status === 'read'" class="read-status">已读</span>
+          <div
+            v-for="(msg, idx) in group.messages"
+            :key="idx"
+            class="message-item-wrapper"
+          >
+            <!-- 多选复选框 -->
+            <div v-if="multiSelectMode" class="msg-checkbox" @click="toggleSelect(msg)">
+              <span class="checkbox" :class="{ checked: selectedMessages.includes(msg) }">✓</span>
+            </div>
+            <!-- 语音消息 -->
+            <div v-if="msg.type === 'voice'" class="message-item" :class="msg.role">
+              <div class="bubble-wrapper">
+                <div class="voice-bubble">
+                  <span class="voice-icon">🎤</span>
+                  <span class="voice-text">{{ msg.content }}</span>
+                  <span class="voice-duration">⏱ {{ msg.duration || 3 }}″</span>
+                </div>
+                <span v-if="msg.role === 'ai' && msg.status === 'read'" class="read-status">已读</span>
+              </div>
+            </div>
+            <!-- 文本消息 -->
+            <div v-else class="message-item" :class="msg.role">
+              <div class="bubble-wrapper">
+                <div class="bubble">{{ msg.content }}</div>
+                <span v-if="msg.role === 'ai' && msg.status === 'read'" class="read-status">已读</span>
+              </div>
             </div>
           </div>
         </template>
@@ -53,6 +88,11 @@
           </svg>
         </button>
 
+        <!-- 语音按钮 -->
+        <button class="voice-record-btn" @click="showVoiceOptions = true" title="语音消息">
+          🔊
+        </button>
+
         <input ref="inputBox" v-model="inputText" class="input-box" placeholder="输入消息..." @keydown.enter="sendMessage" />
 
         <button class="input-emoji-btn" @click="toggleEmojiPicker" title="表情">
@@ -79,6 +119,49 @@
         </button>
       </div>
 
+      <!-- 语音选项弹窗 -->
+      <div v-if="showVoiceOptions" class="voice-options-overlay" @click="showVoiceOptions = false">
+        <div class="voice-options" @click.stop>
+          <div class="voice-option" @click="startVoiceRecord">
+            <span class="voice-option-icon">🎤</span>
+            <span class="voice-option-label">录音</span>
+            <span class="voice-option-desc">按住录音，松开发送</span>
+          </div>
+          <div class="voice-option" @click="startTextToVoice">
+            <span class="voice-option-icon">✏️</span>
+            <span class="voice-option-label">文字转语音</span>
+            <span class="voice-option-desc">输入文字，以语音消息形式发送</span>
+          </div>
+          <div class="voice-option cancel" @click="showVoiceOptions = false">取消</div>
+        </div>
+      </div>
+
+      <!-- 录音状态 -->
+      <div v-if="isRecording" class="recording-status" @click="cancelRecording">
+        <span class="recording-dot"></span>
+        录音中 {{ recordingTime }}s
+        <span class="recording-cancel">点击取消</span>
+      </div>
+
+      <!-- 文字转语音输入弹窗 -->
+      <div v-if="showTextToVoice" class="modal-overlay" @click="closeTextToVoice">
+        <div class="modal-content" @click.stop>
+          <div class="modal-header">
+            <span class="modal-title">✏️ 文字转语音</span>
+            <span class="modal-close" @click="closeTextToVoice">✕</span>
+          </div>
+          <div class="modal-body">
+            <textarea
+              v-model="voiceText"
+              class="voice-text-input"
+              placeholder="输入要转为语音消息的文字..."
+              rows="4"
+            ></textarea>
+            <button class="voice-send-btn" @click="sendTextAsVoice">发送语音</button>
+          </div>
+        </div>
+      </div>
+
       <div v-if="showMoreMenu" class="menu-overlay" @click="closeMoreMenu">
         <div class="menu-panel" @click.stop>
           <div class="menu-item" @click="startVoiceCall">📞 语音通话</div>
@@ -88,6 +171,7 @@
 
       <CallModal v-if="showCallModal" :friend="currentContact || { name: roleName, avatar: '😊' }" callType="voice" @end="endCall" />
 
+      <!-- 长按菜单 -->
       <div v-if="showMenu" class="menu-backdrop" @click="closeMenu"></div>
       <div v-if="showMenu" class="float-menu" :style="menuStyle" @click.stop>
         <div class="float-menu-item" @click="handleQuote">💬 引用</div>
@@ -96,9 +180,11 @@
         <div class="float-menu-item" @click="handleEdit">✏️ 编辑</div>
         <div class="float-menu-item" @click="handleRecall">↩️ 撤回</div>
         <div class="float-menu-item" @click="openCardSelector">🎭 切换人设</div>
+        <div class="float-menu-item" @click="enterMultiSelect">☑️ 多选</div>
       </div>
     </div>
 
+    <!-- 聊天信息页面 -->
     <div v-else-if="showInfoPage && !showEditPage" class="info-page">
       <div class="info-header">
         <span class="back-btn" @click="showInfoPage = false">‹</span>
@@ -106,14 +192,37 @@
       </div>
       <div class="info-contact">
         <div class="info-avatar">
-          <img v-if="isImageAvatar(currentContact?.avatar)" :src="currentContact.avatar" alt="头像" />
+          <span v-if="isGroup">👥</span>
+          <img v-else-if="isImageAvatar(currentContact?.avatar)" :src="currentContact.avatar" alt="头像" />
           <span v-else>{{ currentContact?.avatar || '😊' }}</span>
         </div>
-        <div class="info-name">{{ currentContact?.name || roleName }}</div>
-        <div class="info-card" v-if="currentCardName">人设卡：{{ currentCardName }}</div>
+        <div class="info-name">{{ displayName }}</div>
+        <div class="info-card" v-if="!isGroup && currentCardName">人设卡：{{ currentCardName }}</div>
+        <div class="info-card" v-if="isGroup">群聊 · {{ groupMembers.length }}人</div>
+      </div>
+
+      <!-- 群成员显示 -->
+      <div v-if="isGroup" class="info-group-members">
+        <div class="info-group-members-title">群成员（{{ groupMembers.length }}人）</div>
+        <div class="info-group-members-list">
+          <div v-for="(m, idx) in groupMembers" :key="idx" class="info-group-member">
+            <span class="member-avatar-small">{{ m.avatar || '😊' }}</span>
+            <span class="member-name-small">{{ m.name }}</span>
+          </div>
+        </div>
       </div>
 
       <div class="info-list">
+        <div class="info-item note-item">
+          <span class="info-label">备注</span>
+          <input
+            v-model="noteName"
+            class="note-input"
+            placeholder="设置好友备注"
+            @input="saveNote"
+          />
+        </div>
+
         <div class="info-item" @click="handleSearchChat">
           <span class="info-label">查找聊天记录</span>
           <span class="arrow">›</span>
@@ -239,6 +348,7 @@ export default {
   data() {
     return {
       roleName: 'AI好友',
+      noteName: '',
       roleId: null,
       currentContact: null,
       messages: [],
@@ -281,6 +391,21 @@ export default {
       characterCards: [],
       currentCardId: null,
       showCardSelector: false,
+
+      multiSelectMode: false,
+      selectedMessages: [],
+
+      // 语音相关
+      showVoiceOptions: false,
+      showTextToVoice: false,
+      voiceText: '',
+      isRecording: false,
+      recordingTime: 0,
+      recordTimer: null,
+
+      // 群聊相关
+      isGroup: false,
+      groupMembers: [],
     };
   },
   computed: {
@@ -329,6 +454,12 @@ export default {
       const card = this.characterCards.find(c => c.id === this.currentCardId);
       return card ? card.name : null;
     },
+    displayName() {
+      if (this.isGroup) {
+        return this.noteName.trim() || this.roleName;
+      }
+      return this.noteName.trim() || this.roleName;
+    },
   },
   mounted() {
     this.roleId = Number(this.$route.query.id);
@@ -359,15 +490,22 @@ export default {
       this.currentContact = contacts.find(c => c.id === this.roleId);
       if (this.currentContact) {
         this.roleName = this.currentContact.name;
+        this.noteName = this.currentContact.noteName || '';
         this.isTop = this.currentContact.isTop || false;
         this.currentCardId = this.currentContact.cardId || null;
         this.isBlocked = this.currentContact.isBlocked || false;
+        // 群聊判断
+        this.isGroup = this.currentContact.type === 'group';
+        this.groupMembers = this.currentContact.members || [];
       } else {
         const nameMap = { 1: '脱口秀演员', 2: '心理咨询师', 3: '程序员' };
         this.roleName = nameMap[this.roleId] || 'AI好友';
+        this.noteName = '';
         this.isTop = false;
         this.currentCardId = null;
         this.isBlocked = false;
+        this.isGroup = false;
+        this.groupMembers = [];
       }
     },
     loadChat() {
@@ -418,6 +556,7 @@ export default {
         contacts[idx].cardId = this.currentCardId;
         contacts[idx].prompt = this.getPromptForContact();
         contacts[idx].isBlocked = this.isBlocked;
+        contacts[idx].noteName = this.noteName.trim();
         localStorage.setItem('contacts', JSON.stringify(contacts));
       }
     },
@@ -429,6 +568,68 @@ export default {
       return this.currentContact?.prompt || '你是一个友好、乐于助人的AI助手。';
     },
     goBack() { this.$router.push('/contacts'); },
+
+    saveNote() {
+      if (!this.currentContact) return;
+      this.currentContact.noteName = this.noteName.trim();
+      this.saveContact();
+    },
+
+    // ===== 多选模式 =====
+    enterMultiSelect() {
+      this.closeMenu();
+      this.multiSelectMode = true;
+      this.selectedMessages = [];
+    },
+    exitMultiSelect() {
+      this.multiSelectMode = false;
+      this.selectedMessages = [];
+    },
+    toggleSelect(msg) {
+      const idx = this.selectedMessages.indexOf(msg);
+      if (idx > -1) {
+        this.selectedMessages.splice(idx, 1);
+      } else {
+        this.selectedMessages.push(msg);
+      }
+    },
+    batchDelete() {
+      if (this.selectedMessages.length === 0) {
+        alert('请至少选择一条消息');
+        return;
+      }
+      if (!confirm(`确定删除选中的 ${this.selectedMessages.length} 条消息吗？`)) return;
+      const ids = this.selectedMessages.map(m => m.id);
+      this.messages = this.messages.filter(m => !ids.includes(m.id));
+      this.saveMessages();
+      this.exitMultiSelect();
+      this.scrollToBottom();
+    },
+    batchFavorite() {
+      if (this.selectedMessages.length === 0) {
+        alert('请至少选择一条消息');
+        return;
+      }
+      const favorites = JSON.parse(localStorage.getItem('favorites') || '[]');
+      this.selectedMessages.forEach(msg => {
+        favorites.push({
+          content: msg.content,
+          from: this.roleName || '好友',
+          collectedAt: new Date().toLocaleString(),
+        });
+      });
+      localStorage.setItem('favorites', JSON.stringify(favorites));
+      alert(`✅ 已收藏 ${this.selectedMessages.length} 条消息`);
+      this.exitMultiSelect();
+    },
+    batchForward() {
+      if (this.selectedMessages.length === 0) {
+        alert('请至少选择一条消息');
+        return;
+      }
+      alert(`✅ 已转发 ${this.selectedMessages.length} 条消息（模拟）`);
+      this.exitMultiSelect();
+    },
 
     toggleSearch() {
       this.showSearch = !this.showSearch;
@@ -627,6 +828,10 @@ export default {
       this.showEmojiPicker = !this.showEmojiPicker;
     },
     insertEmoji(emoji) {
+      if (emoji.startsWith('data:image')) {
+        this.inputText += ' [图片] ';
+        return;
+      }
       this.inputText += emoji;
       this.$refs.inputBox?.focus();
     },
@@ -644,6 +849,85 @@ export default {
     endCall() {
       this.showCallModal = false;
       alert('通话已结束（模拟）');
+    },
+
+    // ===== 语音消息 =====
+    startVoiceRecord() {
+      this.showVoiceOptions = false;
+      this.isRecording = true;
+      this.recordingTime = 0;
+      this.recordTimer = setInterval(() => {
+        this.recordingTime += 1;
+        if (this.recordingTime >= 60) {
+          this.stopRecording();
+        }
+      }, 1000);
+      if (navigator.vibrate) navigator.vibrate(10);
+    },
+    stopRecording() {
+      if (!this.isRecording) return;
+      this.isRecording = false;
+      clearInterval(this.recordTimer);
+      this.recordTimer = null;
+      const duration = this.recordingTime;
+      this.recordingTime = 0;
+      if (duration < 1) {
+        alert('录音时间太短，请长按录音');
+        return;
+      }
+      this.sendVoiceMessage('🎤 语音消息 ' + duration + 's', duration);
+    },
+    cancelRecording() {
+      if (this.isRecording) {
+        this.isRecording = false;
+        clearInterval(this.recordTimer);
+        this.recordTimer = null;
+        this.recordingTime = 0;
+      }
+    },
+    startTextToVoice() {
+      this.showVoiceOptions = false;
+      this.voiceText = '';
+      this.showTextToVoice = true;
+    },
+    closeTextToVoice() {
+      this.showTextToVoice = false;
+      this.voiceText = '';
+    },
+    sendTextAsVoice() {
+      const text = this.voiceText.trim();
+      if (!text) {
+        alert('请输入要发送的文字');
+        return;
+      }
+      this.sendVoiceMessage(text, Math.floor(text.length / 3) + 2);
+      this.closeTextToVoice();
+    },
+    sendVoiceMessage(content, duration) {
+      const timestamp = Date.now();
+      this.messages.push({
+        id: timestamp,
+        role: 'user',
+        type: 'voice',
+        content: content,
+        duration: duration || Math.floor(content.length / 3) + 2,
+        timestamp: timestamp,
+      });
+      this.saveMessages();
+      this.scrollToBottom();
+
+      setTimeout(() => {
+        const aiTimestamp = Date.now();
+        this.messages.push({
+          id: aiTimestamp,
+          role: 'ai',
+          content: '🎤 收到你的语音消息了！',
+          timestamp: aiTimestamp,
+          status: 'read',
+        });
+        this.saveMessages();
+        this.scrollToBottom();
+      }, 600);
     },
 
     async sendMessage() {
@@ -687,6 +971,7 @@ export default {
             timestamp: Date.now(),
             status: 'read',
           });
+          this.$emit('new-message');
         } catch (e) {
           console.error(e);
           this.messages.push({
@@ -749,6 +1034,7 @@ export default {
           const reply = await this.callAI('请主动发起一段对话，问候用户。');
           this.messages[this.messages.length - 1].content = reply;
           this.messages[this.messages.length - 1].status = 'read';
+          this.$emit('new-message');
         } catch (e) {
           console.error(e);
           this.messages[this.messages.length - 1].content = '❌ AI回复出错，请检查 API 配置';
@@ -776,6 +1062,7 @@ export default {
           const reply = await this.callAI('请主动发起一段对话，问候用户。');
           this.messages[this.messages.length - 1].content = reply;
           this.messages[this.messages.length - 1].status = 'read';
+          this.$emit('new-message');
         } catch (e) {
           console.error(e);
           this.messages[this.messages.length - 1].content = '❌ AI回复出错，请检查 API 配置';
@@ -811,6 +1098,7 @@ export default {
         this.messages[this.pendingReplyIndex].content = reply;
         this.messages[this.pendingReplyIndex].status = 'read';
         this.pendingReplyIndex = null;
+        this.$emit('new-message');
       } catch (e) {
         console.error(e);
         this.messages[this.pendingReplyIndex].content = '❌ AI回复出错，请检查 API 配置';
@@ -839,18 +1127,15 @@ export default {
         throw new Error('请先在设置中配置 API Key');
       }
 
-      let prompt = '你是一个友好、乐于助人的AI助手。';
-
-      if (this.currentCardId !== null) {
-        const card = this.characterCards.find(c => c.id === this.currentCardId);
-        if (card) {
-          prompt = card.prompt;
-        }
-      } else if (this.currentContact && this.currentContact.prompt) {
+      // 群聊使用默认群助手，单聊使用联系人人设
+      let prompt = '你是一个友好的AI群助手，在群聊中回答用户问题。';
+      if (!this.isGroup && this.currentContact?.prompt) {
         prompt = this.currentContact.prompt;
       }
 
-      const promptWithFormat = prompt + '\n\n请仅以纯对话形式回复，不要包含任何动作、神态、心理或环境描写。只输出角色说的内容。';
+      const lengthConstraint = '回答控制在3-9句话之间，根据对话情形自然调整。日常问候3-4句，深入话题可适当展开到7-9句。保持自然流畅，不要过于冗长。';
+
+      const promptWithFormat = prompt + `\n\n${lengthConstraint}\n请仅以纯对话形式回复，不要包含任何动作、神态、心理或环境描写。只输出角色说的内容。`;
 
       const messages = [
         { role: 'system', content: promptWithFormat },
@@ -900,6 +1185,7 @@ export default {
     },
 
     onTouchStart(msg, idx, e) {
+      if (this.multiSelectMode) return;
       if (e.target.closest('.input-area')) return;
       this.selectedMsg = msg;
       this.selectedIdx = idx;
@@ -914,7 +1200,12 @@ export default {
       clearTimeout(this.pressTimer);
       setTimeout(() => { this.isLongPress = false; }, 100);
     },
-    onMsgClick() {},
+    onMsgClick(msg) {
+      if (this.multiSelectMode) {
+        this.toggleSelect(msg);
+        return;
+      }
+    },
     calcMenuPosition(e) {
       const touch = e.touches ? e.touches[0] : e;
       const x = touch.clientX;
@@ -1087,18 +1378,57 @@ export default {
   color: #999;
   padding: 10px 0 6px;
 }
+.message-item-wrapper {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+.msg-checkbox {
+  flex-shrink: 0;
+  cursor: pointer;
+  padding: 4px;
+}
+.checkbox {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border: 2px solid #ccc;
+  border-radius: 4px;
+  text-align: center;
+  line-height: 18px;
+  font-size: 14px;
+  color: transparent;
+  background: #fff;
+  transition: all 0.2s;
+}
+.checkbox.checked {
+  background: #07c160;
+  border-color: #07c160;
+  color: #fff;
+}
 .message-item {
   display: flex;
   max-width: 80%;
 }
-.message-item.user { align-self: flex-end; }
-.message-item.ai { align-self: flex-start; }
+.message-item.user {
+  align-self: flex-end !important;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.message-item.ai {
+  align-self: flex-start !important;
+  justify-content: flex-start;
+  margin-right: auto;
+}
 .bubble-wrapper {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
 }
-.message-item.ai .bubble-wrapper { align-items: flex-start; }
+.message-item.ai .bubble-wrapper {
+  align-items: flex-start;
+}
 .bubble {
   padding: 10px 14px;
   border-radius: 12px;
@@ -1169,9 +1499,9 @@ export default {
   background: #fff;
   border-top: 1px solid #ddd;
   border-bottom: 1px solid #ddd;
-  max-height: 180px;
-  overflow-y: auto;
-  flex-shrink: 0;
+  max-height: 200px;
+  display: flex;
+  flex-direction: column;
 }
 .input-area {
   display: flex;
@@ -1195,6 +1525,19 @@ export default {
   flex-shrink: 0;
 }
 .input-more-btn:hover {
+  background: #e8e8e8;
+}
+.voice-record-btn {
+  background: none;
+  border: none;
+  padding: 6px 10px;
+  cursor: pointer;
+  font-size: 18px;
+  border-radius: 50%;
+  transition: background 0.2s;
+  flex-shrink: 0;
+}
+.voice-record-btn:hover {
   background: #e8e8e8;
 }
 .input-box {
@@ -1339,6 +1682,220 @@ export default {
   font-weight: 500;
   color: #ff3b30;
 }
+.multi-select-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 16px;
+  background: #f0f0f0;
+  border-bottom: 1px solid #ddd;
+  flex-shrink: 0;
+}
+.multi-select-info {
+  font-size: 14px;
+  color: #333;
+  font-weight: 500;
+}
+.multi-select-actions {
+  display: flex;
+  gap: 10px;
+}
+.multi-btn {
+  padding: 4px 12px;
+  border: none;
+  border-radius: 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.multi-btn.delete {
+  background: #ff4d4f;
+  color: #fff;
+}
+.multi-btn.favorite {
+  background: #f59e0b;
+  color: #fff;
+}
+.multi-btn.forward {
+  background: #4a9eff;
+  color: #fff;
+}
+.multi-btn.cancel {
+  background: #e0e0e0;
+  color: #333;
+}
+.voice-options-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0,0,0,0.4);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.voice-options {
+  background: #fff;
+  border-radius: 16px;
+  padding: 12px 0;
+  width: 320px;
+  max-width: 90vw;
+  overflow: hidden;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+}
+.voice-option {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 20px;
+  cursor: pointer;
+  border-bottom: 1px solid #f0f0f0;
+  transition: background 0.1s;
+}
+.voice-option:active {
+  background: #f5f5f5;
+}
+.voice-option.cancel {
+  border-bottom: none;
+  color: #ff3b30;
+  font-weight: 500;
+  align-items: center;
+}
+.voice-option-icon {
+  font-size: 24px;
+}
+.voice-option-label {
+  font-size: 16px;
+  font-weight: 500;
+  color: #1a1a1a;
+}
+.voice-option-desc {
+  font-size: 12px;
+  color: #999;
+  margin-top: 2px;
+}
+.recording-status {
+  position: fixed;
+  bottom: 100px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #ff4d4f;
+  color: #fff;
+  padding: 12px 24px;
+  border-radius: 24px;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 150;
+  box-shadow: 0 4px 20px rgba(255,77,79,0.4);
+  cursor: pointer;
+}
+.recording-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  animation: pulse-dot 0.8s infinite;
+}
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.8); }
+}
+.recording-cancel {
+  font-size: 12px;
+  opacity: 0.8;
+  margin-left: 8px;
+}
+.voice-text-input {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font-size: 15px;
+  resize: vertical;
+  outline: none;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+.voice-text-input:focus {
+  border-color: #07c160;
+}
+.voice-send-btn {
+  width: 100%;
+  padding: 12px;
+  border: none;
+  border-radius: 8px;
+  background: #07c160;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  margin-top: 12px;
+}
+.voice-send-btn:active {
+  background: #06ad56;
+}
+.voice-bubble {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 12px;
+}
+.message-item.user .voice-bubble {
+  background: #07c160;
+  color: #fff;
+}
+.message-item.ai .voice-bubble {
+  background: #fff;
+  color: #1a1a1a;
+  border: 1px solid #e5e5e5;
+}
+.voice-icon {
+  font-size: 18px;
+}
+.voice-text {
+  flex: 1;
+  font-size: 14px;
+  word-break: break-word;
+}
+.voice-duration {
+  font-size: 11px;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+.info-group-members {
+  background: #fff;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e0e0e0;
+}
+.info-group-members-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: #333;
+  margin-bottom: 10px;
+}
+.info-group-members-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.info-group-member {
+  display: flex;
+  align-items: center;
+  background: #f5f5f5;
+  padding: 4px 12px 4px 8px;
+  border-radius: 16px;
+}
+.member-avatar-small {
+  font-size: 16px;
+  margin-right: 4px;
+}
+.member-name-small {
+  font-size: 13px;
+  color: #333;
+}
 .info-page {
   position: absolute;
   top: 0; left: 0; right: 0; bottom: 0;
@@ -1428,6 +1985,24 @@ export default {
 .arrow {
   color: #ccc;
   font-size: 18px;
+}
+.note-item {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 12px 16px;
+}
+.note-input {
+  width: 100%;
+  max-width: 200px;
+  padding: 6px 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 14px;
+  outline: none;
+  background: #f8f8f8;
+}
+.note-input:focus {
+  border-color: #07c160;
 }
 .toggle-item {
   display: flex;
